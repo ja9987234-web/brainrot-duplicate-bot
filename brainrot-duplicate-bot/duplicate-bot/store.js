@@ -35,6 +35,10 @@ function latest(limit) {
   return records.slice(-limit).reverse();
 }
 
+function hasEvent(eventId) {
+  return records.some((r) => r.eventId === eventId);
+}
+
 function findByUUID(uuid) {
   return records.filter((r) => r.uuid === uuid).reverse();
 }
@@ -45,4 +49,4 @@ function findByUser(userId) {
 
 load();
 
-module.exports = { add, latest, findByUUID, findByUser };
+module.exports = { add, hasEvent, latest, findByUUID, findByUser };
