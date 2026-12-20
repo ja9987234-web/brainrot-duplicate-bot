@@ -1,0 +1,19 @@
+{
+  "name": "brainrot-duplicate-bot",
+  "version": "1.0.0",
+  "description": "Discord bot that reports and looks up removed duplicate brainrots",
+  "main": "index.js",
+  "private": true,
+  "scripts": {
+    "start": "node index.js",
+    "deploy-commands": "node deploy-commands.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
