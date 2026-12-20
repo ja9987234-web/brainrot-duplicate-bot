@@ -41,16 +41,35 @@ function parseReport(body) {
     ? body.traits.filter((t) => typeof t === "string").slice(0, 20)
     : [];
 
+  const removedAtRaw = str(body.removedAt, 40);
+  const removedAt =
+    removedAtRaw && !Number.isNaN(Date.parse(removedAtRaw))
+      ? removedAtRaw
+      : new Date().toISOString();
+
+  // Same event id = same removal. Retries from the game reuse it, so it is stored once.
+  const eventId = str(body.eventId, 120) ?? `${uuid}:${removedAt}`;
+
+  const price = typeof body.price === "number" && Number.isFinite(body.price) ? body.price : null;
+
   return {
+    eventId,
     username,
     userId,
     brainrot,
     rarity,
     mutation,
     traits,
+    price,
     uuid,
     slot,
-    removedAt: new Date().toISOString(),
+    removedAt,
+    reason: str(body.reason, 200) ?? "Duplicate UUID",
+    source: str(body.source, 20) ?? "live",
+    // Discord rejects empty embed fields. Studio sends an empty JobId, so fall back to a label.
+    jobId: String(body.jobId || "Unknown (Studio or not set)").slice(0, 100),
+    placeId: String(body.placeId || "Unknown").slice(0, 30),
+    universeId: String(body.universeId || "Unknown").slice(0, 30),
   };
 }
 
@@ -59,19 +78,28 @@ function traitsText(traits) {
 }
 
 function buildEmbed(r) {
+  const fields = [
+    { name: "Username", value: r.username, inline: true },
+    { name: "User ID", value: r.userId, inline: true },
+    { name: "Brainrot", value: r.brainrot, inline: true },
+    { name: "Rarity", value: r.rarity, inline: true },
+    { name: "Mutation", value: r.mutation, inline: true },
+    { name: "Price", value: r.price === null ? "Unknown" : String(r.price), inline: true },
+    { name: "Podium Slot", value: r.slot === null ? "Unknown" : String(r.slot), inline: true },
+    { name: "Abilities / Traits", value: traitsText(r.traits) },
+    { name: "Brainrot ID (UUID)", value: r.uuid },
+    { name: "Reason", value: r.reason, inline: true },
+    { name: "Source", value: r.source, inline: true },
+    { name: "Server JobId", value: r.jobId },
+    { name: "PlaceId", value: r.placeId, inline: true },
+    { name: "UniverseId", value: r.universeId, inline: true },
+  ];
+
   return new EmbedBuilder()
     .setTitle("Duplicate brainrot removed")
     .setColor(0xff5555)
-    .addFields(
-      { name: "Username", value: r.username, inline: true },
-      { name: "User ID", value: r.userId, inline: true },
-      { name: "Brainrot", value: r.brainrot, inline: true },
-      { name: "Rarity", value: r.rarity, inline: true },
-      { name: "Mutation", value: r.mutation, inline: true },
-      { name: "Podium Slot", value: r.slot === null ? "Unknown" : String(r.slot), inline: true },
-      { name: "Abilities / Traits", value: traitsText(r.traits) },
-      { name: "Brainrot ID (UUID)", value: r.uuid }
-    )
+    .addFields(fields)
+    .setFooter({ text: `Event: ${r.eventId}`.slice(0, 2048) })
     .setTimestamp(new Date(r.removedAt));
 }
 
@@ -84,14 +112,20 @@ client.once(Events.ClientReady, (c) => {
 });
 
 async function postReport(record) {
-  if (!REPORT_CHANNEL_ID) return;
+  if (!REPORT_CHANNEL_ID) {
+    console.warn("REPORT_CHANNEL_ID is not set, report not posted:", record.eventId);
+    return;
+  }
   try {
     const channel = await client.channels.fetch(REPORT_CHANNEL_ID);
     if (channel && channel.isTextBased()) {
       await channel.send({ embeds: [buildEmbed(record)] });
+      console.log("Posted report:", record.eventId);
+    } else {
+      console.error("REPORT_CHANNEL_ID is not a text channel:", REPORT_CHANNEL_ID);
     }
   } catch (err) {
-    console.error("Failed to post report:", err.message);
+    console.error("Failed to post report:", err.message, record.eventId);
   }
 }
 
@@ -159,9 +193,16 @@ app.post("/duplicate", async (req, res) => {
     return res.status(400).json({ ok: false, error: "invalid body" });
   }
 
+  // Already handled (a retry of the same removal): do not store or post again.
+  if (store.hasEvent(record.eventId)) {
+    return res.json({ ok: true, duplicate: true });
+  }
+
   store.add(record);
-  await postReport(record);
-  return res.json({ ok: true });
+  console.log("Received report:", record.eventId, record.username);
+  // Respond first; Discord posting must not hold the game's request.
+  res.json({ ok: true });
+  postReport(record);
 });
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
